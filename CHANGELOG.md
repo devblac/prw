@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-28
+
+prw now supports GitHub Enterprise (Server and GHE.com) next to github.com, and Bitbucket Cloud catches up with GitHub: auto-watch finds your Bitbucket PRs and PRs to review, and `--logs` shows the failed step of a Bitbucket Pipelines build.
+
 ### Added
 - GitHub Enterprise Server and GHE.com, alongside github.com: set `github_enterprise_url` (e.g. `https://github.acme.com`) and every command, auto-watch, the dashboard and the MCP tools accept that host's PR URLs. The token comes from `github_enterprise_token`, `GH_ENTERPRISE_TOKEN` / `GITHUB_ENTERPRISE_TOKEN`, or `gh auth token --hostname <host>`. (#2)
 - Bitbucket Pipelines logs: `prw checks --logs`, `prw wait --logs` and the MCP tool `get_failed_logs` show, for each failed Pipelines build, the output of the script command that failed in its first failed step (from the last `+ command` line up to the teardown), or the reason Bitbucket gives when there's no log (e.g. a timeout). Needs a token with the pipeline read scope.
@@ -107,7 +111,8 @@ prw now covers the whole PR lifecycle and is built for scripts and AI agents: it
 - Complete documentation: README, CONTRIBUTING, SECURITY, QUICKSTART
 - MIT license
 
-[Unreleased]: https://github.com/devblac/prw/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/devblac/prw/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/devblac/prw/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/devblac/prw/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/devblac/prw/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/devblac/prw/releases/tag/v0.3.0
