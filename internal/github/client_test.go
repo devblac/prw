@@ -10,19 +10,6 @@ import (
 	"time"
 )
 
-// mockRoundTripper implements http.RoundTripper for testing.
-type mockRoundTripper struct {
-	response *http.Response
-	err      error
-}
-
-func (m *mockRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
-	if m.err != nil {
-		return nil, m.err
-	}
-	return m.response, nil
-}
-
 func TestParsePRURL(t *testing.T) {
 	tests := []struct {
 		name      string

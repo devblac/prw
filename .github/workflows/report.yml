@@ -1,0 +1,58 @@
+name: Go Report
+
+# The checks goreportcard.com used to run (gofmt, go vet, staticcheck,
+# ineffassign, misspell, gocyclo), run on every push and pull request.
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    name: Report
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: Install tools
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@2025.1.1
+          go install github.com/gordonklaus/ineffassign@v0.1.0
+          go install github.com/client9/misspell/cmd/misspell@v0.3.4
+          go install github.com/fzipp/gocyclo/cmd/gocyclo@v0.6.0
+
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "These files need gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: staticcheck
+        run: staticcheck ./...
+
+      - name: ineffassign
+        run: ineffassign ./...
+
+      - name: misspell
+        run: misspell -error $(git ls-files '*.go' '*.md')
+
+      - name: gocyclo (functions over 15, informational)
+        run: gocyclo -over 15 -ignore '_test\.go$' . || true

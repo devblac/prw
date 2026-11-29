@@ -443,14 +443,14 @@ func TestIsValidNotificationFilter(t *testing.T) {
 		{"fail", true},
 		{"success", true},
 		{"change", true},
-		{"FAIL", true},   // case insensitive
-		{"SUCCESS", true}, // case insensitive
-		{"CHANGE", true},  // case insensitive
+		{"FAIL", true},     // case insensitive
+		{"SUCCESS", true},  // case insensitive
+		{"CHANGE", true},   // case insensitive
 		{"  fail  ", true}, // whitespace trimmed
 		{"", false},
 		{"unknown", false},
 		{"invalid", false},
-		{"fail ", true},   // trailing space
+		{"fail ", true},    // trailing space
 		{" success", true}, // leading space
 	}
 
