@@ -91,7 +91,7 @@ func (c *Client) CurrentUser(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if u.UUID == "" {
-		return "", errors.New("Bitbucket didn't say who the token belongs to")
+		return "", errors.New("bitbucket didn't say who the token belongs to")
 	}
 	return u.UUID, nil
 }

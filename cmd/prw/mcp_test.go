@@ -8,7 +8,6 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -24,7 +23,6 @@ type mcpHarness struct {
 	done    chan error
 	cancel  context.CancelFunc
 	pending []map[string]interface{} // messages read while waiting for something else
-	mu      sync.Mutex
 }
 
 func startMCP(t *testing.T, factory func(string) (mcpClient, error)) *mcpHarness {
