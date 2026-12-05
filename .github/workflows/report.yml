@@ -24,11 +24,11 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: stable
+          go-version-file: go.mod
 
       - name: Install tools
         run: |
-          go install honnef.co/go/tools/cmd/staticcheck@2025.1.1
+          go install honnef.co/go/tools/cmd/staticcheck@2024.1.1
           go install github.com/gordonklaus/ineffassign@v0.1.0
           go install github.com/client9/misspell/cmd/misspell@v0.3.4
           go install github.com/fzipp/gocyclo/cmd/gocyclo@v0.6.0
