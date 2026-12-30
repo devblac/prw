@@ -8,26 +8,28 @@
 // about the API itself: the original prw only read /commits/{sha}/status, which never
 // reports GitHub Actions results, and every mocked test still passed.
 //
-// The fixtures are immutable objects in this repository (a commit SHA and a merged
-// PR), so the expected results never change. GITHUB_TOKEN is used when set (CI provides
-// one); otherwise the requests are unauthenticated, which works for public repos.
+// The merged PR used as a fixture never changes. Check runs do expire, though: GitHub
+// deletes them after the repository's retention period (at most 90 days for public
+// repos), so the tests that need them look up a recent commit at run time instead of
+// pinning a SHA; see actionsOnlyCommit. GITHUB_TOKEN is used when set (CI provides one);
+// otherwise the requests are unauthenticated, which works for public repos.
 package github
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
+	"sync"
 	"testing"
+	"time"
 )
 
 const (
 	fixtureOwner = "devblac"
 	fixtureRepo  = "prw"
-
-	// A commit whose CI ran only on GitHub Actions: /status reports "pending" with zero
-	// statuses, while /check-runs has two successful runs (Test, Build).
-	fixtureActionsOnlySHA = "a6f00b9f5ece056cafa1757771eb79275fd75f91"
 
 	// A merged pull request.
 	fixtureMergedPR = 5
@@ -38,10 +40,102 @@ func integrationClient(t *testing.T) *Client {
 	return NewClient(os.Getenv("GITHUB_TOKEN"))
 }
 
+// rawGet decodes an API response without going through Client, so that picking the
+// fixture and knowing its expected result don't depend on the code under test.
+func rawGet(path string, v any) error {
+	req, err := http.NewRequest(http.MethodGet, "https://api.github.com"+path, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	if token := os.Getenv("GITHUB_TOKEN"); token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("GET %s: %s", path, resp.Status)
+	}
+	return json.NewDecoder(resp.Body).Decode(v)
+}
+
+// actionsCommit is a commit whose CI ran only on GitHub Actions and passed: /status
+// reports "pending" with zero statuses, while /check-runs has checkRuns successful runs.
+type actionsCommit struct {
+	sha       string
+	checkRuns int
+}
+
+// findActionsOnlyCommit returns the newest pull request head that is an actionsCommit.
+// It doesn't look at main, whose head also carries the nightly run of these very tests.
+// The search runs once per test binary to spare the unauthenticated rate limit.
+var findActionsOnlyCommit = sync.OnceValues(func() (actionsCommit, error) {
+	repo := fmt.Sprintf("/repos/%s/%s", fixtureOwner, fixtureRepo)
+
+	var prs []struct {
+		Head struct {
+			SHA string `json:"sha"`
+		} `json:"head"`
+	}
+	if err := rawGet(repo+"/pulls?state=all&sort=created&direction=desc&per_page=20", &prs); err != nil {
+		return actionsCommit{}, err
+	}
+
+	for _, pr := range prs {
+		var checks struct {
+			TotalCount int `json:"total_count"`
+			CheckRuns  []struct {
+				Conclusion string `json:"conclusion"` // null until completed
+				App        struct {
+					Slug string `json:"slug"`
+				} `json:"app"`
+			} `json:"check_runs"`
+		}
+		if err := rawGet(repo+"/commits/"+pr.Head.SHA+"/check-runs?per_page=100", &checks); err != nil {
+			return actionsCommit{}, err
+		}
+		passed := 0
+		for _, run := range checks.CheckRuns {
+			if run.App.Slug == "github-actions" && run.Conclusion == "success" {
+				passed++
+			}
+		}
+		if passed == 0 || passed != checks.TotalCount {
+			continue // expired, still running, failed, or not only Actions
+		}
+
+		var status struct {
+			TotalCount int `json:"total_count"`
+		}
+		if err := rawGet(repo+"/commits/"+pr.Head.SHA+"/status", &status); err != nil {
+			return actionsCommit{}, err
+		}
+		if status.TotalCount == 0 {
+			return actionsCommit{sha: pr.Head.SHA, checkRuns: passed}, nil
+		}
+	}
+	return actionsCommit{}, fmt.Errorf("none of the last %d pull requests has a head commit with only successful GitHub Actions check runs; "+
+		"GitHub deletes check runs after at most 90 days, so if the repository has been quiet, any new pull request with passing CI fixes this", len(prs))
+})
+
+func actionsOnlyCommit(t *testing.T) actionsCommit {
+	t.Helper()
+	commit, err := findActionsOnlyCommit()
+	if err != nil {
+		t.Fatalf("finding a commit to test against: %v", err)
+	}
+	t.Logf("using commit %s (%d check runs)", commit.sha, commit.checkRuns)
+	return commit
+}
+
 func TestIntegration_ActionsOnlyCommitResolvesToSuccess(t *testing.T) {
 	c := integrationClient(t)
+	commit := actionsOnlyCommit(t)
 
-	status, err := c.GetCombinedStatus(context.Background(), fixtureOwner, fixtureRepo, fixtureActionsOnlySHA)
+	status, err := c.GetCombinedStatus(context.Background(), fixtureOwner, fixtureRepo, commit.sha)
 	if err != nil {
 		t.Fatalf("GetCombinedStatus: %v", err)
 	}
@@ -50,12 +144,12 @@ func TestIntegration_ActionsOnlyCommitResolvesToSuccess(t *testing.T) {
 		t.Logf("note: legacy status changed to state=%q total_count=%d", status.State, status.TotalCount)
 	}
 
-	runs, err := c.GetCheckRuns(context.Background(), fixtureOwner, fixtureRepo, fixtureActionsOnlySHA)
+	runs, err := c.GetCheckRuns(context.Background(), fixtureOwner, fixtureRepo, commit.sha)
 	if err != nil {
 		t.Fatalf("GetCheckRuns: %v", err)
 	}
-	if len(runs) == 0 {
-		t.Fatal("expected check runs for an Actions-only commit, got none")
+	if len(runs) != commit.checkRuns {
+		t.Fatalf("got %d check runs for an Actions-only commit, want %d", len(runs), commit.checkRuns)
 	}
 
 	ci := SummarizeCI(status, runs)
@@ -66,7 +160,8 @@ func TestIntegration_ActionsOnlyCommitResolvesToSuccess(t *testing.T) {
 }
 
 func TestIntegration_FetchCIStatus(t *testing.T) {
-	ci, err := FetchCIStatus(context.Background(), integrationClient(t), fixtureOwner, fixtureRepo, fixtureActionsOnlySHA)
+	commit := actionsOnlyCommit(t)
+	ci, err := FetchCIStatus(context.Background(), integrationClient(t), fixtureOwner, fixtureRepo, commit.sha)
 	if err != nil {
 		t.Fatalf("FetchCIStatus: %v", err)
 	}
