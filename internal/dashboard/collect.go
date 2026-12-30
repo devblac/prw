@@ -44,9 +44,8 @@ type Collector struct {
 	Now       func() time.Time
 	CIRecheck time.Duration
 
-	mu    sync.Mutex
-	ci    map[string]ciSnapshot
-	hosts map[string]Source // item host → source, for Enrich
+	mu sync.Mutex
+	ci map[string]ciSnapshot
 }
 
 type ciSnapshot struct {
